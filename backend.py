@@ -86,11 +86,6 @@ def get_stock_price(symbol: str) -> dict:
 
 client = MultiServerMCPClient(
     {
-        "arith": {
-            "transport": "stdio",
-            "command": "python3",
-            "args": ["/Users/nitish/Desktop/mcp-math-server/main.py"],
-        },
         "expense": {
             "transport": "streamable_http",  # if this fails, try "sse"
             "url": "https://splendid-gold-dingo.fastmcp.app/mcp"
