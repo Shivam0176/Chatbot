@@ -1,8 +1,11 @@
 import queue
+import hashlib
+import os
+import tempfile
 import uuid
 
 import streamlit as st
-from backend import chatbot, retrieve_all_threads, submit_async_task
+from backend import chatbot, index_pdf_file, retrieve_all_threads, submit_async_task
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 # =========================== Utilities ===========================
@@ -42,6 +45,59 @@ add_thread(st.session_state["thread_id"])
 
 # ============================ Sidebar ============================
 st.sidebar.title("LangGraph MCP Chatbot")
+
+st.sidebar.header("Documents")
+uploaded_pdf = st.sidebar.file_uploader(
+    "Upload a PDF to DocVerse", type=["pdf"], key="docverse_pdf_upload"
+)
+
+if "docverse_uploads" not in st.session_state:
+    st.session_state["docverse_uploads"] = {}
+
+if uploaded_pdf is not None:
+    pdf_bytes = uploaded_pdf.getvalue()
+    pdf_fingerprint = hashlib.sha256(pdf_bytes).hexdigest()
+    upload_status = st.session_state["docverse_uploads"].get(pdf_fingerprint)
+
+    if upload_status is None or (
+        upload_status["state"] == "error"
+        and st.sidebar.button("Retry indexing", key=f"retry_{pdf_fingerprint}")
+    ):
+        temporary_pdf_path = None
+        st.session_state["docverse_uploads"][pdf_fingerprint] = {
+            "state": "indexing",
+            "filename": uploaded_pdf.name,
+        }
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as temporary_pdf:
+                temporary_pdf.write(pdf_bytes)
+                temporary_pdf_path = temporary_pdf.name
+
+            with st.sidebar.status("Indexing PDF in DocVerse…", expanded=True):
+                index_pdf_file(temporary_pdf_path)
+            st.session_state["docverse_uploads"][pdf_fingerprint] = {
+                "state": "success",
+                "filename": uploaded_pdf.name,
+            }
+        except Exception as exc:
+            st.session_state["docverse_uploads"][pdf_fingerprint] = {
+                "state": "error",
+                "filename": uploaded_pdf.name,
+                "message": str(exc),
+            }
+        finally:
+            if temporary_pdf_path and os.path.exists(temporary_pdf_path):
+                os.remove(temporary_pdf_path)
+
+        st.rerun()
+
+    upload_status = st.session_state["docverse_uploads"][pdf_fingerprint]
+    if upload_status["state"] == "success":
+        st.sidebar.success(f"{uploaded_pdf.name} is indexed and ready for questions.")
+    elif upload_status["state"] == "error":
+        st.sidebar.error(f"Could not index {uploaded_pdf.name}: {upload_status['message']}")
+    elif upload_status["state"] == "indexing":
+        st.sidebar.info(f"Indexing {uploaded_pdf.name}…")
 
 if st.sidebar.button("New Chat"):
     reset_chat()
@@ -128,7 +184,19 @@ if user_input:
                 if isinstance(message_chunk, AIMessage):
                     yield message_chunk.content
 
-        ai_message = st.write_stream(ai_only_stream())
+        try:
+            ai_message = st.write_stream(ai_only_stream())
+        except Exception as exc:
+            error_text = str(exc)
+            if "413" in error_text or "rate_limit_exceeded" in error_text:
+                st.error(
+                    "Groq rejected this request because it exceeded the available "
+                    "token limit. The app now limits conversation context; try again "
+                    "in a new chat if this continues."
+                )
+            else:
+                st.error(f"The assistant could not complete this response: {error_text}")
+            ai_message = None
 
         # Finalize only if a tool was actually used
         if status_holder["box"] is not None:
@@ -137,6 +205,7 @@ if user_input:
             )
 
     # Save assistant message
-    st.session_state["message_history"].append(
-        {"role": "assistant", "content": ai_message}
-    )
+    if ai_message is not None:
+        st.session_state["message_history"].append(
+            {"role": "assistant", "content": ai_message}
+        )
