@@ -43,14 +43,7 @@ def submit_async_task(coro):
 llm = ChatGroq(model='openai/gpt-oss-120b', max_tokens=1024)
 
 SYSTEM_INSTRUCTIONS = (
-    "For every user question, first check the uploaded/indexed documents using the "
-    "DocVerse query_docverse tool, even if the question appears general or unrelated. "
-    "If DocVerse provides an answer, answer using that result, state that the "
-    "information came from the uploaded/indexed document, and cite the source page "
-    "numbers DocVerse returned. Never invent page numbers; if no pages are returned, "
-    "say so. If DocVerse has no relevant answer, answer from your own knowledge or "
-    "use web search when current or sourced information is needed, and make clear "
-    "that the answer was not found in the uploaded document."
+    "you are a helpful chatbot"
 )
 
 # -------------------
@@ -101,12 +94,7 @@ client = MultiServerMCPClient(
         "expense": {
             "transport": "streamable_http",  # if this fails, try "sse"
             "url": "https://splendid-gold-dingo.fastmcp.app/mcp"
-        },
-        "docverse": {
-                    "transport": "stdio",
-                    "command": "python",
-                    "args": [r"A:\\Data Science Course\\Projects\DocVerse v2\\mcp_server.py"]
-                }
+        }
     }
 )
 
@@ -120,35 +108,8 @@ def load_mcp_tools() -> list[BaseTool]:
 
 mcp_tools = load_mcp_tools()
 
-for mcp_tool in mcp_tools:
-    if mcp_tool.name.split("__")[-1] == "query_docverse":
-        mcp_tool.description = (
-            "Always use this tool first for every user question to check the "
-            "uploaded/indexed DocVerse documents, even when the question seems "
-            "general or unrelated. Return the answer and source page numbers when "
-            "available. If the documents do not contain a relevant answer, say so."
-        )
-
 tools = [duckduckgo_search, get_stock_price, *mcp_tools]
 llm_with_tools = llm.bind_tools(tools) if tools else llm
-
-
-async def _index_pdf_file(pdf_path: str):
-    index_tool = next(
-        (tool for tool in mcp_tools if tool.name.split("__")[-1] == "index_pdf"),
-        None,
-    )
-    if index_tool is None:
-        raise RuntimeError(
-            "The DocVerse index_pdf tool is unavailable. Check that the DocVerse "
-            "MCP server is running and configured."
-        )
-    return await index_tool.ainvoke({"pdf_path": pdf_path})
-
-
-def index_pdf_file(pdf_path: str):
-    """Index a local PDF through the DocVerse MCP tool."""
-    return run_async(_index_pdf_file(pdf_path))
 
 # -------------------
 # 3. State
