@@ -1,4 +1,6 @@
 streamlit
+fastapi
+uvicorn[standard]
 langgraph
 langgraph-checkpoint-postgres
 psycopg[binary,pool]

@@ -15,11 +15,15 @@ from psycopg.rows import dict_row
 import os
 import requests
 import asyncio
+import sys
 import threading
 
 load_dotenv()
 
 # Dedicated async loop for backend tasks
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
 _ASYNC_LOOP = asyncio.new_event_loop()
 _ASYNC_THREAD = threading.Thread(target=_ASYNC_LOOP.run_forever, daemon=True)
 _ASYNC_THREAD.start()

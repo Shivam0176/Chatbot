@@ -1,13 +1,17 @@
-import queue
+import json
+import os
 import uuid
 
+import requests
 import streamlit as st
-from backend import chatbot, retrieve_all_threads, submit_async_task
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from dotenv import load_dotenv
 
-# =========================== Utilities ===========================
+load_dotenv()
+API_BASE_URL = os.getenv("CHAT_API_URL", "http://127.0.0.1:8000").rstrip("/")
+
+
 def generate_thread_id():
-    return uuid.uuid4()
+    return str(uuid.uuid4())
 
 
 def reset_chat():
@@ -23,12 +27,11 @@ def add_thread(thread_id):
 
 
 def load_conversation(thread_id):
-    state = chatbot.get_state(config={"configurable": {"thread_id": thread_id}})
-    # Check if messages key exists in state values, return empty list if not
-    return state.values.get("messages", [])
+    response = requests.get(f"{API_BASE_URL}/threads/{thread_id}", timeout=15)
+    response.raise_for_status()
+    return response.json().get("messages", [])
 
 
-# ======================= Session Initialization ===================
 if "message_history" not in st.session_state:
     st.session_state["message_history"] = []
 
@@ -36,12 +39,22 @@ if "thread_id" not in st.session_state:
     st.session_state["thread_id"] = generate_thread_id()
 
 if "chat_threads" not in st.session_state:
-    st.session_state["chat_threads"] = retrieve_all_threads()
+    try:
+        response = requests.get(f"{API_BASE_URL}/threads", timeout=15)
+        response.raise_for_status()
+        st.session_state["chat_threads"] = response.json().get("threads", [])
+    except requests.RequestException:
+        st.session_state["chat_threads"] = []
 
 add_thread(st.session_state["thread_id"])
 
-# ============================ Sidebar ============================
 st.sidebar.title("LangGraph MCP Chatbot")
+try:
+    requests.get(f"{API_BASE_URL}/health", timeout=3).raise_for_status()
+except requests.RequestException:
+    st.sidebar.error(
+        f"Chat API is unavailable at {API_BASE_URL}. Start the FastAPI server first."
+    )
 
 st.sidebar.header("Documents")
 st.sidebar.file_uploader(
@@ -58,18 +71,12 @@ if st.sidebar.button("New Chat"):
 st.sidebar.header("My Conversations")
 for thread_id in st.session_state["chat_threads"][::-1]:
     if st.sidebar.button(str(thread_id)):
-        st.session_state["thread_id"] = thread_id
-        messages = load_conversation(thread_id)
+        st.session_state["thread_id"] = str(thread_id)
+        try:
+            st.session_state["message_history"] = load_conversation(str(thread_id))
+        except requests.RequestException as exc:
+            st.sidebar.error(f"Could not load conversation: {exc}")
 
-        temp_messages = []
-        for msg in messages:
-            role = "user" if isinstance(msg, HumanMessage) else "assistant"
-            temp_messages.append({"role": role, "content": msg.content})
-        st.session_state["message_history"] = temp_messages
-
-# ============================ Main UI ============================
-
-# Render history
 for message in st.session_state["message_history"]:
     with st.chat_message(message["role"]):
         st.text(message["content"])
@@ -77,87 +84,60 @@ for message in st.session_state["message_history"]:
 user_input = st.chat_input("Type here")
 
 if user_input:
-    # Show user's message
-    st.session_state["message_history"].append({"role": "user", "content": user_input})
+    st.session_state["message_history"].append(
+        {"role": "user", "content": user_input}
+    )
     with st.chat_message("user"):
         st.text(user_input)
 
-    CONFIG = {
-        "configurable": {"thread_id": st.session_state["thread_id"]},
-        "metadata": {"thread_id": st.session_state["thread_id"]},
-        "run_name": "chat_turn",
-    }
-
-    # Assistant streaming block
     with st.chat_message("assistant"):
-        # Use a mutable holder so the generator can set/modify it
         status_holder = {"box": None}
 
         def ai_only_stream():
-            event_queue: queue.Queue = queue.Queue()
-
-            async def run_stream():
-                try:
-                    async for message_chunk, metadata in chatbot.astream(
-                        {"messages": [HumanMessage(content=user_input)]},
-                        config=CONFIG,
-                        stream_mode="messages",
-                    ):
-                        event_queue.put((message_chunk, metadata))
-                except Exception as exc:
-                    event_queue.put(("error", exc))
-                finally:
-                    event_queue.put(None)
-
-            submit_async_task(run_stream())
-
-            while True:
-                item = event_queue.get()
-                if item is None:
-                    break
-                message_chunk, metadata = item
-                if message_chunk == "error":
-                    raise metadata
-
-                # Lazily create & update the SAME status container when any tool runs
-                if isinstance(message_chunk, ToolMessage):
-                    tool_name = getattr(message_chunk, "name", "tool")
-                    if status_holder["box"] is None:
-                        status_holder["box"] = st.status(
-                            f"🔧 Using `{tool_name}` …", expanded=True
-                        )
-                    else:
-                        status_holder["box"].update(
-                            label=f"🔧 Using `{tool_name}` …",
-                            state="running",
-                            expanded=True,
-                        )
-
-                # Stream ONLY assistant tokens
-                if isinstance(message_chunk, AIMessage):
-                    yield message_chunk.content
+            with requests.post(
+                f"{API_BASE_URL}/chat/stream",
+                json={
+                    "thread_id": str(st.session_state["thread_id"]),
+                    "message": user_input,
+                },
+                stream=True,
+                timeout=(15, None),
+            ) as response:
+                response.raise_for_status()
+                for line in response.iter_lines(decode_unicode=True):
+                    if not line or not line.startswith("data: "):
+                        continue
+                    event = json.loads(line[6:])
+                    if event["type"] == "error":
+                        raise RuntimeError(event["message"])
+                    if event["type"] == "tool":
+                        tool_name = event["name"]
+                        if status_holder["box"] is None:
+                            status_holder["box"] = st.status(
+                                f"Using `{tool_name}`…", expanded=True
+                            )
+                        else:
+                            status_holder["box"].update(
+                                label=f"Using `{tool_name}`…",
+                                state="running",
+                                expanded=True,
+                            )
+                    elif event["type"] == "token":
+                        yield event["content"]
+                    elif event["type"] == "done":
+                        break
 
         try:
             ai_message = st.write_stream(ai_only_stream())
         except Exception as exc:
-            error_text = str(exc)
-            if "413" in error_text or "rate_limit_exceeded" in error_text:
-                st.error(
-                    "Groq rejected this request because it exceeded the available "
-                    "token limit. The app now limits conversation context; try again "
-                    "in a new chat if this continues."
-                )
-            else:
-                st.error(f"The assistant could not complete this response: {error_text}")
+            st.error(f"The assistant could not complete this response: {exc}")
             ai_message = None
 
-        # Finalize only if a tool was actually used
         if status_holder["box"] is not None:
             status_holder["box"].update(
-                label="✅ Tool finished", state="complete", expanded=False
+                label="Tool finished", state="complete", expanded=False
             )
 
-    # Save assistant message
     if ai_message is not None:
         st.session_state["message_history"].append(
             {"role": "assistant", "content": ai_message}

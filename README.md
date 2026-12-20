@@ -1,12 +1,13 @@
 # LangGraph Chatbot
 
-A Streamlit chat application powered by LangGraph and Groq. It streams assistant responses, saves conversations in PostgreSQL, and can send run traces to LangSmith.
+A Streamlit chat application powered by a FastAPI backend, LangGraph, and Groq. It streams assistant responses, saves conversations in PostgreSQL, and can send run traces to LangSmith.
 
 ## Features
 
 - **Streaming responses:** Assistant output is rendered as it arrives.
 - **Persistent conversation storage:** LangGraph's PostgreSQL checkpointer stores chat state in Neon, allowing conversations to be reopened after restarting the app.
 - **Chat UI:** Streamlit interface with a conversation sidebar, new-chat button, and chat input.
+- **FastAPI backend:** REST endpoints expose health, saved threads, and streamed chat responses.
 - **PDF upload placeholder:** The upload control remains visible in the sidebar, but is disabled while DocVerse integration is paused.
 - **LangSmith observability:** LangChain tracing can capture model and graph runs, grouped under the configured LangSmith project.
 - **Conversation threads:** Each chat has a thread ID, and saved threads can be selected from the sidebar.
@@ -31,7 +32,7 @@ A Streamlit chat application powered by LangGraph and Groq. It streams assistant
 3. Install the dependencies:
 
    ```powershell
-   pip install streamlit langgraph langgraph-checkpoint-postgres "psycopg[binary,pool]" langchain-core langchain-groq langchain-mcp-adapters python-dotenv ddgs requests
+   pip install -r requirements.txt
    ```
 
 4. Create a `.env` file in the project root with your credentials and LangSmith settings:
@@ -49,18 +50,29 @@ A Streamlit chat application powered by LangGraph and Groq. It streams assistant
 
 ## Run
 
-From the project folder, run:
+Start the API and Streamlit UI in separate terminals from the project folder.
+
+Terminal 1:
+
+```powershell
+uvicorn api:app --reload
+```
+
+Terminal 2:
 
 ```powershell
 streamlit run frontend.py
 ```
 
-Streamlit prints the local URL to open in your browser. On startup, the app connects to `DATABASE_URL` and initializes the LangGraph checkpoint tables in PostgreSQL. The previous local `chatbot.db` file is not migrated; it remains on disk and is no longer used.
+The API is available at `http://127.0.0.1:8000`, with interactive docs at `/docs`. Streamlit prints its local URL to open in your browser and connects to the API at `CHAT_API_URL` (defaults to `http://127.0.0.1:8000`). On API startup, the app connects to `DATABASE_URL` and initializes the LangGraph checkpoint tables in PostgreSQL. The previous local `chatbot.db` file is not migrated; it remains on disk and is no longer used.
+
+The API provides `GET /health`, `GET /threads`, `GET /threads/{thread_id}`, and `POST /chat/stream` (Server-Sent Events).
 
 DocVerse integration is temporarily disabled in this project. The separate DocVerse server is not modified. Other chatbot features and MCP tools remain available.
 
 ## Project files
 
 - `backend.py` — LangGraph workflow, Groq model, and PostgreSQL checkpoint storage.
+- `api.py` — FastAPI service for chat, thread history, and health checks.
 - `frontend.py` — Streamlit chat interface and conversation navigation.
 - `.env` — Local API keys and LangSmith configuration (not committed).
