@@ -10,7 +10,7 @@ from ddgs import DDGS
 from langchain_core.tools import tool, BaseTool
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from dotenv import load_dotenv
-from psycopg import AsyncConnection
+from psycopg_pool import AsyncConnectionPool
 from psycopg.rows import dict_row
 import os
 import requests
@@ -156,18 +156,28 @@ async def _init_checkpointer():
             "DATABASE_URL is required. Set it to your Neon PostgreSQL connection string."
         )
 
-    conn = await AsyncConnection.connect(
-        database_url,
-        autocommit=True,
-        prepare_threshold=None,
-        row_factory=dict_row,
+    pool = AsyncConnectionPool(
+        conninfo=database_url,
+        min_size=1,
+        max_size=5,
+        max_idle=300,
+        max_lifetime=1800,
+        kwargs={
+            "autocommit": True,
+            "prepare_threshold": None,
+            "row_factory": dict_row,
+        },
+        check=AsyncConnectionPool.check_connection,
+        open=False,
     )
-    checkpointer = AsyncPostgresSaver(conn)
+    await pool.open()
+    await pool.wait()
+    checkpointer = AsyncPostgresSaver(pool)
     await checkpointer.setup()
-    return conn, checkpointer
+    return pool, checkpointer
 
 
-checkpointer_conn, checkpointer = run_async(_init_checkpointer())
+checkpointer_pool, checkpointer = run_async(_init_checkpointer())
 
 # -------------------
 # 6. Graph
