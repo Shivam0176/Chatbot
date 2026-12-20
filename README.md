@@ -1,11 +1,11 @@
 # LangGraph Chatbot
 
-A Streamlit chat application powered by LangGraph and Groq. It streams assistant responses, saves conversations in a local SQLite database, and can send run traces to LangSmith.
+A Streamlit chat application powered by LangGraph and Groq. It streams assistant responses, saves conversations in PostgreSQL, and can send run traces to LangSmith.
 
 ## Features
 
 - **Streaming responses:** Assistant output is rendered as it arrives.
-- **Persistent conversation storage:** LangGraph's SQLite checkpointer stores chat state in `chatbot.db`, allowing conversations to be reopened after restarting the app.
+- **Persistent conversation storage:** LangGraph's PostgreSQL checkpointer stores chat state in Neon, allowing conversations to be reopened after restarting the app.
 - **Chat UI:** Streamlit interface with a conversation sidebar, new-chat button, and chat input.
 - **PDF upload placeholder:** The upload control remains visible in the sidebar, but is disabled while DocVerse integration is paused.
 - **LangSmith observability:** LangChain tracing can capture model and graph runs, grouped under the configured LangSmith project.
@@ -31,7 +31,7 @@ A Streamlit chat application powered by LangGraph and Groq. It streams assistant
 3. Install the dependencies:
 
    ```powershell
-   pip install streamlit langgraph langgraph-checkpoint-sqlite langchain-core langchain-groq langchain-mcp-adapters python-dotenv aiosqlite ddgs requests
+   pip install streamlit langgraph langgraph-checkpoint-postgres "psycopg[binary,pool]" langchain-core langchain-groq langchain-mcp-adapters python-dotenv ddgs requests
    ```
 
 4. Create a `.env` file in the project root with your credentials and LangSmith settings:
@@ -42,9 +42,10 @@ A Streamlit chat application powered by LangGraph and Groq. It streams assistant
    LANGCHAIN_ENDPOINT=https://api.smith.langchain.com
    LANGCHAIN_API_KEY=your_langsmith_api_key
    LANGCHAIN_PROJECT=your_project_name
+   DATABASE_URL=your_neon_postgresql_connection_string
    ```
 
-   Keep `.env` private. It is excluded from Git by `.gitignore`.
+   Copy the PostgreSQL connection string from your Neon project into `DATABASE_URL`. Use the pooled connection string for the app. Keep `.env` private; it is excluded from Git by `.gitignore`.
 
 ## Run
 
@@ -54,12 +55,12 @@ From the project folder, run:
 streamlit run frontend.py
 ```
 
-Streamlit prints the local URL to open in your browser. The SQLite database is created locally as `chatbot.db` when the backend starts.
+Streamlit prints the local URL to open in your browser. On startup, the app connects to `DATABASE_URL` and initializes the LangGraph checkpoint tables in PostgreSQL. The previous local `chatbot.db` file is not migrated; it remains on disk and is no longer used.
 
 DocVerse integration is temporarily disabled in this project. The separate DocVerse server is not modified. Other chatbot features and MCP tools remain available.
 
 ## Project files
 
-- `backend.py` — LangGraph workflow, Groq model, and SQLite checkpoint storage.
+- `backend.py` — LangGraph workflow, Groq model, and PostgreSQL checkpoint storage.
 - `frontend.py` — Streamlit chat interface and conversation navigation.
 - `.env` — Local API keys and LangSmith configuration (not committed).

@@ -3,14 +3,16 @@ from typing import TypedDict, Annotated
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_core.messages.utils import count_tokens_approximately, trim_messages
 from langchain_groq import ChatGroq
-from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
 from ddgs import DDGS
 from langchain_core.tools import tool, BaseTool
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from dotenv import load_dotenv
-import aiosqlite
+from psycopg import AsyncConnection
+from psycopg.rows import dict_row
+import os
 import requests
 import asyncio
 import threading
@@ -144,11 +146,24 @@ tool_node = ToolNode(tools) if tools else None
 
 
 async def _init_checkpointer():
-    conn = await aiosqlite.connect(database="chatbot.db")
-    return AsyncSqliteSaver(conn)
+    database_url = os.getenv("DATABASE_URL")
+    if not database_url:
+        raise RuntimeError(
+            "DATABASE_URL is required. Set it to your Neon PostgreSQL connection string."
+        )
+
+    conn = await AsyncConnection.connect(
+        database_url,
+        autocommit=True,
+        prepare_threshold=None,
+        row_factory=dict_row,
+    )
+    checkpointer = AsyncPostgresSaver(conn)
+    await checkpointer.setup()
+    return conn, checkpointer
 
 
-checkpointer = run_async(_init_checkpointer())
+checkpointer_conn, checkpointer = run_async(_init_checkpointer())
 
 # -------------------
 # 6. Graph
