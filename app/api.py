@@ -7,7 +7,7 @@ from fastapi.responses import StreamingResponse
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from pydantic import BaseModel, Field
 
-from backend import (
+from app.backend import (
     chatbot,
     delete_user_memory,
     list_user_memories,

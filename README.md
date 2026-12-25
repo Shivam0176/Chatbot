@@ -56,16 +56,18 @@ Start the API and Streamlit UI in separate terminals from the project folder.
 Terminal 1:
 
 ```powershell
-uvicorn api:app --reload
+uvicorn app.api:app --reload
 ```
 
 Terminal 2:
 
 ```powershell
-streamlit run frontend.py
+streamlit run app/frontend.py
 ```
 
-The API is available at `http://127.0.0.1:8000`, with interactive docs at `/docs`. Streamlit prints its local URL to open in your browser and connects to the API at `CHAT_API_URL` (defaults to `http://127.0.0.1:8000`). On API startup, the app connects to `DATABASE_URL` and initializes the LangGraph checkpoint tables in PostgreSQL. The previous local `chatbot.db` file is not migrated; it remains on disk and is no longer used.
+The API is available at `http://127.0.0.1:8000`, with interactive docs at `/docs`. Streamlit prints its local URL to open in your browser and connects to the API at `CHAT_API_URL` (defaults to `http://127.0.0.1:8000`). On API startup, the app connects to `DATABASE_URL` and initializes the LangGraph checkpoint tables in PostgreSQL. The previous local SQLite files are in `data/legacy_sqlite/`; they are not migrated or used.
+
+For a Render web service, set the start command to `uvicorn app.api:app --host 0.0.0.0 --port $PORT`.
 
 The API provides `GET /health`, `GET /threads`, `GET /threads/{thread_id}`, `POST /chat/stream` (Server-Sent Events), `GET /memories`, and `DELETE /memories/{memory_id}`.
 
@@ -73,9 +75,18 @@ Long-term memory is currently one shared profile and is not authenticated. Anyon
 
 DocVerse integration is temporarily disabled in this project. The separate DocVerse server is not modified. Other chatbot features and MCP tools remain available.
 
-## Project files
+## Project structure
 
-- `backend.py` — LangGraph workflow, Groq model, and PostgreSQL checkpoint storage.
-- `api.py` — FastAPI service for chat, thread history, and health checks.
-- `frontend.py` — Streamlit chat interface and conversation navigation.
-- `.env` — Local API keys and LangSmith configuration (not committed).
+```text
+app/
+  api.py        FastAPI endpoints
+  backend.py    LangGraph workflow, tools, and PostgreSQL persistence
+  frontend.py   Streamlit interface
+data/
+  legacy_sqlite/  Old local SQLite files; not used by the app
+requirements.txt
+README.md
+.env              Local secrets (not committed)
+```
+
+The previous SQLite files were moved to `data/legacy_sqlite/`; the app uses Neon PostgreSQL.
