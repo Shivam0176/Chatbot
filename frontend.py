@@ -65,6 +65,31 @@ st.sidebar.file_uploader(
 )
 st.sidebar.info("DocVerse indexing is temporarily unavailable.")
 
+with st.sidebar.expander("Long-term memory", expanded=False):
+    st.caption("Saved facts and preferences are used across chats.")
+    try:
+        memory_response = requests.get(f"{API_BASE_URL}/memories", timeout=15)
+        memory_response.raise_for_status()
+        memories = memory_response.json().get("memories", [])
+        if not memories:
+            st.caption("No memories saved yet.")
+        elif len(memories) >= 30:
+            st.caption("Memory is full. Delete an entry to make room for another.")
+        for memory in memories:
+            memory_col, delete_col = st.columns([5, 1])
+            memory_col.write(memory["fact"])
+            if delete_col.button("×", key=f"delete_memory_{memory['id']}", help="Delete memory"):
+                try:
+                    delete_response = requests.delete(
+                        f"{API_BASE_URL}/memories/{memory['id']}", timeout=15
+                    )
+                    delete_response.raise_for_status()
+                    st.rerun()
+                except requests.RequestException as exc:
+                    st.error(f"Could not delete memory: {exc}")
+    except requests.RequestException as exc:
+        st.caption(f"Memory is unavailable: {exc}")
+
 if st.sidebar.button("New Chat"):
     reset_chat()
 

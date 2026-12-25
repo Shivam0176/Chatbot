@@ -6,8 +6,9 @@ A Streamlit chat application powered by a FastAPI backend, LangGraph, and Groq. 
 
 - **Streaming responses:** Assistant output is rendered as it arrives.
 - **Persistent conversation storage:** LangGraph's PostgreSQL checkpointer stores chat state in Neon, allowing conversations to be reopened after restarting the app.
+- **Long-term memory:** The chatbot saves up to 30 durable, non-sensitive user facts and preferences in a PostgreSQL store and can use them across chat threads. Memories can be reviewed and deleted in the sidebar.
 - **Chat UI:** Streamlit interface with a conversation sidebar, new-chat button, and chat input.
-- **FastAPI backend:** REST endpoints expose health, saved threads, and streamed chat responses.
+- **FastAPI backend:** REST endpoints expose health, saved threads, streamed chat responses, and long-term memory management.
 - **PDF upload placeholder:** The upload control remains visible in the sidebar, but is disabled while DocVerse integration is paused.
 - **LangSmith observability:** LangChain tracing can capture model and graph runs, grouped under the configured LangSmith project.
 - **Conversation threads:** Each chat has a thread ID, and saved threads can be selected from the sidebar.
@@ -66,7 +67,9 @@ streamlit run frontend.py
 
 The API is available at `http://127.0.0.1:8000`, with interactive docs at `/docs`. Streamlit prints its local URL to open in your browser and connects to the API at `CHAT_API_URL` (defaults to `http://127.0.0.1:8000`). On API startup, the app connects to `DATABASE_URL` and initializes the LangGraph checkpoint tables in PostgreSQL. The previous local `chatbot.db` file is not migrated; it remains on disk and is no longer used.
 
-The API provides `GET /health`, `GET /threads`, `GET /threads/{thread_id}`, and `POST /chat/stream` (Server-Sent Events).
+The API provides `GET /health`, `GET /threads`, `GET /threads/{thread_id}`, `POST /chat/stream` (Server-Sent Events), `GET /memories`, and `DELETE /memories/{memory_id}`.
+
+Long-term memory is currently one shared profile and is not authenticated. Anyone who can reach the public API can read or delete its memories. Do not store secrets or sensitive personal information in chat messages.
 
 DocVerse integration is temporarily disabled in this project. The separate DocVerse server is not modified. Other chatbot features and MCP tools remain available.
 

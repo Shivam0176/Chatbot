@@ -7,7 +7,14 @@ from fastapi.responses import StreamingResponse
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from pydantic import BaseModel, Field
 
-from backend import chatbot, retrieve_all_threads, run_async, submit_async_task
+from backend import (
+    chatbot,
+    delete_user_memory,
+    list_user_memories,
+    retrieve_all_threads,
+    run_async,
+    submit_async_task,
+)
 
 app = FastAPI(title="LangGraph Chatbot API", version="1.0.0")
 
@@ -45,6 +52,17 @@ async def _load_thread_messages(thread_id: str) -> list[dict[str, Any]]:
 def get_thread(thread_id: str) -> dict[str, Any]:
     messages = run_async(_load_thread_messages(thread_id))
     return {"thread_id": thread_id, "messages": messages}
+
+
+@app.get("/memories")
+def get_memories() -> dict[str, list[dict[str, Any]]]:
+    return {"memories": list_user_memories()}
+
+
+@app.delete("/memories/{memory_id}")
+def delete_memory(memory_id: str) -> dict[str, str]:
+    delete_user_memory(memory_id)
+    return {"deleted": memory_id}
 
 
 @app.post("/chat/stream")
