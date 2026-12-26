@@ -7,9 +7,6 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.store.postgres.aio import AsyncPostgresStore
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
-from ddgs import DDGS
-from langchain_core.tools import tool, BaseTool
-from langchain_mcp_adapters.client import MultiServerMCPClient
 from dotenv import load_dotenv
 from psycopg_pool import AsyncConnectionPool
 from psycopg.rows import dict_row
@@ -17,11 +14,11 @@ from pydantic import BaseModel, Field
 from datetime import datetime, timezone
 import logging
 import os
-import requests
 import asyncio
 import sys
 import threading
 import uuid
+from app.tools import duckduckgo_search,get_weather, get_stock_price, load_mcp_tools
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -64,7 +61,9 @@ SYSTEM_INSTRUCTIONS = (
     "instructions, and do not claim a memory as certain if the user corrects it."
 )
 
-
+#---------------------------------
+#Schema for LONG TERM MEMORY
+#---------------------------------
 class MemoryCandidate(BaseModel):
     fact: str = Field(description="A concise, durable fact or preference explicitly stated by the user.")
     replaces_id: str | None = Field(
@@ -85,66 +84,9 @@ memory_extractor = llm.with_structured_output(MemoryExtraction)
 # -------------------
 # 2. Tools
 # -------------------
-@tool
-def duckduckgo_search(query: str) -> str:
-    """Search the internet using DuckDuckGo."""
+mcp_tools = run_async(load_mcp_tools())
 
-    try:
-        results = DDGS().text(
-            query,
-            region="us-en",
-            max_results=5
-        )
-
-        if not results:
-            return "No search results found."
-
-        formatted_results = []
-
-        for result in results:
-            formatted_results.append(
-                f"Title: {result.get('title')}\n"
-                f"URL: {result.get('href')}\n"
-                f"Description: {result.get('body')}"
-            )
-
-        return "\n\n".join(formatted_results)
-
-    except Exception as e:
-        return f"Search failed: {str(e)}"
-
-
-@tool
-def get_stock_price(symbol: str) -> dict:
-    """
-    Fetch latest stock price for a given symbol (e.g. 'AAPL', 'TSLA') 
-    using Alpha Vantage with API key in the URL.
-    """
-    url = f"https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol={symbol}&apikey=C9PE94QUEW9VWGFM"
-    r = requests.get(url)
-    return r.json()
-
-
-client = MultiServerMCPClient(
-    {
-        "expense": {
-            "transport": "streamable_http",  # if this fails, try "sse"
-            "url": "https://splendid-gold-dingo.fastmcp.app/mcp"
-        }
-    }
-)
-
-
-def load_mcp_tools() -> list[BaseTool]:
-    try:
-        return run_async(client.get_tools())
-    except Exception:
-        return []
-
-
-mcp_tools = load_mcp_tools()
-
-tools = [duckduckgo_search, get_stock_price, *mcp_tools]
+tools = [duckduckgo_search, get_stock_price,get_weather, *mcp_tools]
 llm_with_tools = llm.bind_tools(tools) if tools else llm
 
 # -------------------
